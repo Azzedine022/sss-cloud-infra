@@ -6,7 +6,7 @@
 #   docker run --rm -it -v "$PWD:/work" -w /work ghcr.io/azzedine022/sss-worker:1.0.0 bash
 #
 # Built and pushed to GitHub Container Registry by .github/workflows/worker-image.yml
-FROM python:3.13-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 LABEL org.opencontainers.image.source="https://github.com/Azzedine022/sss-cloud-infra" \
       org.opencontainers.image.description="Terraform, Ansible, AWS CLI and security scanners for the SSS pipelines"
