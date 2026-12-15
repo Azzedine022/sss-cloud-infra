@@ -20,10 +20,16 @@ concurrency:
   group: sss-drift
   cancel-in-progress: false
 
+# Repository variables win; the values after || are the defaults for this account.
 env:
   TF_IN_AUTOMATION: "true"
-  TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
-  TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+  AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+  AWS_ROLE_INFRA_ARN: ${{ vars.AWS_ROLE_INFRA_ARN || 'arn:aws:iam::113415263173:role/sss-gha-infra' }}
+  AWS_ROLE_DRIFT_ARN: ${{ vars.AWS_ROLE_DRIFT_ARN || 'arn:aws:iam::113415263173:role/sss-gha-drift' }}
+  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET || 'sss-tfstate-113415263173-eu-north-1' }}
+  ALERT_EMAIL: ${{ vars.ALERT_EMAIL || 'azzedine.Razzouki02@outlook.com' }}
+  TF_VAR_alert_email: ${{ vars.ALERT_EMAIL || 'azzedine.Razzouki02@outlook.com' }}
+  TF_VAR_aws_region: ${{ vars.AWS_REGION || 'eu-north-1' }}
 
 jobs:
   report:
@@ -48,15 +54,24 @@ jobs:
           submodules: recursive
           token: ${{ secrets.REPO_READ_TOKEN || github.token }}
 
+      - name: Which repository variables are visible?
+        run: |
+          echo "AWS_REGION        set: ${{ vars.AWS_REGION != '' }}"
+          echo "AWS_ROLE_INFRA_ARN set: ${{ vars.AWS_ROLE_INFRA_ARN != '' }}"
+          echo "AWS_ROLE_DRIFT_ARN set: ${{ vars.AWS_ROLE_DRIFT_ARN != '' }}"
+          echo "TF_STATE_BUCKET   set: ${{ vars.TF_STATE_BUCKET != '' }}"
+          echo "ALERT_EMAIL       set: ${{ vars.ALERT_EMAIL != '' }}"
+          echo "(false = the built-in default is used instead)"
+
       - uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_DRIFT_ARN }} # read-only + publish the report
-          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ env.AWS_ROLE_DRIFT_ARN }} # read-only + publish the report
+          aws-region: ${{ env.AWS_REGION }}
           role-session-name: sss-drift-${{ github.run_id }}
 
       - name: Terraform init (read-only)
         working-directory: terraform
-        run: terraform init -input=false -backend-config=backend.hcl -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+        run: terraform init -input=false -backend-config=backend.hcl -backend-config="bucket=${{ env.TF_STATE_BUCKET }}"
 
       - name: 1. Drift check
         id: drift
@@ -70,7 +85,7 @@ jobs:
         id: security
         run: |
           rc=0
-          python3 scripts/security_report.py --region "${{ vars.AWS_REGION }}" --project sss \
+          python3 scripts/security_report.py --region "${{ env.AWS_REGION }}" --project sss \
             --accepted security/accepted-findings.txt --out security-report > /dev/null || rc=$?
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
 
