@@ -36,6 +36,15 @@ terraform output github_repository_variables
 
 Then confirm the AWS Budgets email subscription if one arrives.
 
+### GitHub's subject format (repos created after 15 July 2026)
+
+The roles only accept tokens whose `sub` claim matches. Older repositories use `repo:owner/repo`,
+newer ones an immutable form with numeric IDs, `repo:owner@OWNER_ID/repo@REPO_ID`, so a deleted and
+re-created repo name can never inherit access. If `Not authorized to perform sts:AssumeRoleWithWebIdentity`
+shows up in a pipeline, copy the "Default subject claim prefix" from each repo
+(*Settings > Actions > OIDC*) into `infra_repo_subject_prefix` and `app_repo_subject_prefix` in
+`terraform.tfvars` and run `terraform apply` again. Only the three trust policies change.
+
 The bootstrap keeps its own state locally in CloudShell (`terraform.tfstate`).
 CloudShell keeps `$HOME` for 120 days of inactivity; back the file up if you want to
 change the bootstrap later. Nothing secret is stored in it.

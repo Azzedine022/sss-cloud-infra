@@ -102,23 +102,24 @@ resource "aws_iam_openid_connect_provider" "github" {
   client_id_list = ["sts.amazonaws.com"]
 }
 
+# GitHub puts a "subject" in every token. Repositories created after 15 July 2026 use an
+# immutable subject with numeric IDs (repo:owner@OWNER_ID/repo@REPO_ID), older ones use the
+# plain names (repo:owner/repo). Both prefixes are trusted: the plain one for older repos and
+# the immutable one when you set the *_subject_prefix variables (Settings > Actions > OIDC).
+locals {
+  infra_prefixes = compact(["repo:${local.infra_repo}", var.infra_repo_subject_prefix])
+  app_prefixes   = compact(["repo:${local.app_repo}", var.app_repo_subject_prefix])
+}
+
 # Builds a trust policy that only accepts tokens from the given GitHub subjects.
 data "aws_iam_policy_document" "trust" {
   for_each = {
     # Pipeline 1: validate/plan on main, apply only from the protected environment
-    infra = [
-      "repo:${local.infra_repo}:ref:refs/heads/main",
-      "repo:${local.infra_repo}:environment:production",
-    ]
+    infra = flatten([for p in local.infra_prefixes : ["${p}:ref:refs/heads/main", "${p}:environment:production"]])
     # Pipeline 2: application deploys from main of the app repo
-    app = [
-      "repo:${local.app_repo}:ref:refs/heads/main",
-      "repo:${local.app_repo}:environment:production",
-    ]
+    app = flatten([for p in local.app_prefixes : ["${p}:ref:refs/heads/main", "${p}:environment:production"]])
     # Pipeline 3: scheduled and manual runs on main of the infra repo
-    drift = [
-      "repo:${local.infra_repo}:ref:refs/heads/main",
-    ]
+    drift = [for p in local.infra_prefixes : "${p}:ref:refs/heads/main"]
   }
 
   statement {

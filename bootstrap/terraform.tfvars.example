@@ -6,3 +6,8 @@ infra_repo         = "sss-cloud-infra"
 app_repo           = "sss-cloud-app"
 alert_email        = "you@example.com"
 monthly_budget_usd = 20
+
+# Repos created after 15 July 2026 need the immutable subject prefix. Copy it from GitHub:
+# repo > Settings > Actions > OIDC > "Default subject claim prefix".
+infra_repo_subject_prefix = ""   # e.g. "repo:your-user@123456/sss-cloud-infra@7890123"
+app_repo_subject_prefix   = ""   # e.g. "repo:your-user@123456/sss-cloud-app@7890124"
