@@ -14,6 +14,10 @@ The application code lives in the sister repository
 ```
 
 * **API**: serverless. API Gateway with API key, usage plan and throttling, Lambda, S3, DynamoDB.
+  The upload button on the web page calls it straight from the browser, so the API allows exactly one
+  origin (the CloudFront address) through CORS: an `OPTIONS` preflight answered by API Gateway, the
+  `ALLOWED_ORIGIN` setting of the Lambda, and CORS headers on API Gateway's own error responses.
+  The API key is never stored in the page: the user types it into the upload dialog.
 * **APP**: IaaS. Auto Scaling group (target tracking on CPU) behind an ALB; the servers sit in
   private subnets **without internet access** (no NAT gateway) and reach S3 and DynamoDB through
   free gateway endpoints. They configure themselves at boot with an Ansible playbook from S3.

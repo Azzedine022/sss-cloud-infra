@@ -2,6 +2,12 @@
 #   POST /v1/files   upload (needs header x-api-key)
 #   GET  /v1/health  health check
 
+locals {
+  # The web page (CloudFront) calls this API straight from the browser (upload button).
+  # CORS tells the browser that exactly this one origin may do that.
+  app_origin = "https://${aws_cloudfront_distribution.app.domain_name}"
+}
+
 data "archive_file" "api" {
   type        = "zip"
   source_dir  = "${local.app_src}/api"
@@ -65,9 +71,10 @@ resource "aws_lambda_function" "upload" {
 
   environment {
     variables = {
-      BUCKET_NAME = aws_s3_bucket.this["uploads"].bucket
-      TABLE_NAME  = aws_dynamodb_table.files.name
-      MAX_BYTES   = tostring(4 * 1024 * 1024)
+      BUCKET_NAME    = aws_s3_bucket.this["uploads"].bucket
+      TABLE_NAME     = aws_dynamodb_table.files.name
+      MAX_BYTES      = tostring(4 * 1024 * 1024)
+      ALLOWED_ORIGIN = local.app_origin
     }
   }
 
@@ -122,6 +129,58 @@ resource "aws_lambda_permission" "apigw" {
   source_arn    = "${aws_api_gateway_rest_api.api.execution_arn}/*/POST/files"
 }
 
+# CORS preflight: the browser asks OPTIONS first (without API key, so no key is required here).
+resource "aws_api_gateway_method" "files_options" {
+  rest_api_id   = aws_api_gateway_rest_api.api.id
+  resource_id   = aws_api_gateway_resource.files.id
+  http_method   = "OPTIONS"
+  authorization = "NONE"
+}
+
+resource "aws_api_gateway_integration" "files_options" {
+  rest_api_id       = aws_api_gateway_rest_api.api.id
+  resource_id       = aws_api_gateway_resource.files.id
+  http_method       = aws_api_gateway_method.files_options.http_method
+  type              = "MOCK"
+  request_templates = { "application/json" = "{\"statusCode\": 200}" }
+}
+
+resource "aws_api_gateway_method_response" "files_options_200" {
+  rest_api_id = aws_api_gateway_rest_api.api.id
+  resource_id = aws_api_gateway_resource.files.id
+  http_method = aws_api_gateway_method.files_options.http_method
+  status_code = "200"
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin"  = true
+    "method.response.header.Access-Control-Allow-Methods" = true
+    "method.response.header.Access-Control-Allow-Headers" = true
+  }
+}
+
+resource "aws_api_gateway_integration_response" "files_options_200" {
+  rest_api_id = aws_api_gateway_rest_api.api.id
+  resource_id = aws_api_gateway_resource.files.id
+  http_method = aws_api_gateway_method.files_options.http_method
+  status_code = aws_api_gateway_method_response.files_options_200.status_code
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin"  = "'${local.app_origin}'"
+    "method.response.header.Access-Control-Allow-Methods" = "'POST,OPTIONS'"
+    "method.response.header.Access-Control-Allow-Headers" = "'content-type,x-api-key'"
+  }
+  depends_on = [aws_api_gateway_integration.files_options]
+}
+
+# Errors produced by API Gateway itself (missing key = 403, throttled = 429) need the
+# header too, otherwise the browser hides them and the page can only say "failed".
+resource "aws_api_gateway_gateway_response" "cors" {
+  for_each      = toset(["DEFAULT_4XX", "DEFAULT_5XX"])
+  rest_api_id   = aws_api_gateway_rest_api.api.id
+  response_type = each.value
+  response_parameters = {
+    "gatewayresponse.header.Access-Control-Allow-Origin" = "'${local.app_origin}'"
+  }
+}
+
 # Health check answered by API Gateway itself (mock integration)
 resource "aws_api_gateway_resource" "health" {
   rest_api_id = aws_api_gateway_rest_api.api.id
@@ -172,6 +231,10 @@ resource "aws_api_gateway_deployment" "api" {
       aws_api_gateway_method.health_get,
       aws_api_gateway_integration.health_get,
       aws_api_gateway_integration_response.health_200,
+      aws_api_gateway_method.files_options,
+      aws_api_gateway_integration.files_options,
+      aws_api_gateway_integration_response.files_options_200,
+      aws_api_gateway_gateway_response.cors,
       aws_api_gateway_rest_api.api.binary_media_types,
     ]))
   }
@@ -183,6 +246,7 @@ resource "aws_api_gateway_deployment" "api" {
   depends_on = [
     aws_api_gateway_integration.files_post,
     aws_api_gateway_integration_response.health_200,
+    aws_api_gateway_integration_response.files_options_200,
   ]
 }
 
