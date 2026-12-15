@@ -1,0 +1,19 @@
+- name: Install all available security updates
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest
+    security: true
+    update_only: true
+
+- name: Install required packages
+  ansible.builtin.dnf:
+    name:
+      - nginx
+      - python3
+    state: present
+
+- name: Stop and disable SSH (no key pair, no inbound SSH; servers are replaced, not repaired)
+  ansible.builtin.systemd:
+    name: sshd
+    state: stopped
+    enabled: false

@@ -1,0 +1,22 @@
+# Configures one APP server. Runs locally on the instance at first boot
+# (started by the EC2 user data), so no SSH access or inventory is needed.
+#
+# Variables come from:
+#   /etc/sss/vars.json  written by Terraform: aws_region, table_name, uploads_bucket, infra_version, api_url
+#   current.json        written by Terraform / Pipeline 2: app_version, app_package_key, commit
+#   app_zip             path of the downloaded application package
+- name: Configure SSS APP server
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+
+  vars:
+    app_dir: /opt/sss-app
+    app_user: sssapp
+    app_port: 8080
+
+  roles:
+    - base
+    - app
+    - nginx

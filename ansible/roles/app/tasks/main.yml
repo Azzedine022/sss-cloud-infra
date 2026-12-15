@@ -1,0 +1,48 @@
+- name: Create a dedicated system user without login shell
+  ansible.builtin.user:
+    name: "{{ app_user }}"
+    system: true
+    shell: /sbin/nologin
+    create_home: false
+
+- name: Create application directory
+  ansible.builtin.file:
+    path: "{{ app_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Unpack application package
+  ansible.builtin.unarchive:
+    src: "{{ app_zip }}"
+    dest: "{{ app_dir }}"
+    remote_src: true
+    owner: root
+    group: root
+  notify: Restart sss-app
+
+- name: Write application settings
+  ansible.builtin.template:
+    src: app.env.j2
+    dest: /etc/sss/app.env
+    owner: root
+    group: "{{ app_user }}"
+    mode: "0640"
+  notify: Restart sss-app
+
+- name: Install systemd service
+  ansible.builtin.template:
+    src: sss-app.service.j2
+    dest: /etc/systemd/system/sss-app.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart sss-app
+
+- name: Enable and start the application
+  ansible.builtin.systemd:
+    name: sss-app
+    enabled: true
+    state: started
+    daemon_reload: true

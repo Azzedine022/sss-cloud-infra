@@ -1,0 +1,33 @@
+#!/bin/bash
+# Runs once at first boot of every APP instance (scale-out, repair, refresh).
+# Installs Ansible, downloads the playbook and the current app package from S3
+# (via the VPC gateway endpoint, no internet needed) and applies the playbook.
+set -euo pipefail
+exec > >(tee -a /var/log/sss-bootstrap.log) 2>&1
+
+REGION="${region}"
+BUCKET="${releases_bucket}"
+WORKDIR=/opt/sss-deploy
+
+dnf install -y ansible-core unzip
+
+mkdir -p "$WORKDIR" /etc/sss
+cd "$WORKDIR"
+
+aws --region "$REGION" s3 cp "s3://$BUCKET/${ansible_key}" ansible.zip
+aws --region "$REGION" s3 cp "s3://$BUCKET/current.json" current.json
+APP_KEY=$(python3 -c 'import json; print(json.load(open("current.json"))["app_package_key"])')
+aws --region "$REGION" s3 cp "s3://$BUCKET/$APP_KEY" app.zip
+
+rm -rf ansible
+mkdir ansible
+unzip -q ansible.zip -d ansible
+
+cat > /etc/sss/vars.json <<'EOF'
+${vars_json}
+EOF
+
+ansible-playbook -i localhost, -c local ansible/site.yml \
+  -e @/etc/sss/vars.json \
+  -e @current.json \
+  -e "app_zip=$WORKDIR/app.zip"

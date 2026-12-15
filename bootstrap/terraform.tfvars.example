@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is git-ignored.
+aws_region         = "eu-north-1"
+project            = "sss"
+github_owner       = "Azzedine022"
+infra_repo         = "sss-cloud-infra"
+app_repo           = "sss-cloud-app"
+alert_email        = "you@example.com"
+monthly_budget_usd = 20

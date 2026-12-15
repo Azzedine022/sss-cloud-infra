@@ -1,0 +1,27 @@
+# Managed by Ansible
+[Unit]
+Description=SSS file share APP
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ app_user }}
+Group={{ app_user }}
+EnvironmentFile=/etc/sss/app.env
+ExecStart=/usr/bin/python3 {{ app_dir }}/server.py
+Restart=always
+RestartSec=3
+
+# Hardening: the app can read its code and nothing else on disk
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

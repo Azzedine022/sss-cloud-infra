@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (git-ignored) for local runs. The pipelines pass the
+# same values as TF_VAR_* environment variables from GitHub repository variables.
+alert_email   = "you@example.com"
+aws_region    = "eu-north-1"
+project       = "sss"
+github_owner  = "Azzedine022"
+az_count      = 2
+instance_type = "t3.micro"
+asg_min       = 2
+asg_max       = 4
+enable_waf    = true

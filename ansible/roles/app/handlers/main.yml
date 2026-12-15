@@ -1,0 +1,5 @@
+- name: Restart sss-app
+  ansible.builtin.systemd:
+    name: sss-app
+    state: restarted
+    daemon_reload: true
