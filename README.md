@@ -104,9 +104,27 @@ docker run --rm -it -v "$PWD:/work" -w /work ghcr.io/azzedine022/sss-worker:1.0.
 | Terraform state | Private, versioned, encrypted S3 bucket, TLS only, native locking. |
 | API key | Created by Terraform, only in the state. Show it with `terraform output -raw api_key`. |
 | Origin secret | `random_password`, sent from CloudFront to the ALB, never in code. |
-| GitHub secret | One only: `REPO_READ_TOKEN`, a read-only token so the pipelines can read the private submodule. |
+| GitHub secret | One only: `REPO_READ_TOKEN`, a fine-grained read-only token so the pipelines can read the private submodule (see below). |
 | Servers | No SSH, no key pair, IMDSv2 only, encrypted disks, security updates at boot. |
 | Plan artifact | May contain sensitive values, so it is deleted after 1 day. |
+
+### Why one token is needed, and why a fine-grained one
+
+The automatic `GITHUB_TOKEN` of a workflow only reaches the repository the workflow runs in.
+Pipeline 1 and 3 also need `sss-cloud-app` (the `app-src` submodule), which is private, so they
+need a token that can read it.
+
+| | Classic personal access token | Fine-grained personal access token |
+| --- | --- | --- |
+| Which repositories | All repositories of the account (scope `repo`) | Only the ones you pick (here: the two SSS repos) |
+| Rights | Broad: read **and write** code, issues, hooks | One permission, here Contents: read-only |
+| Expiry | Can be set to never expire | Always expires (maximum one year) |
+| If it leaks | Attacker can read and change everything you own | Attacker can read two repositories |
+
+So it is a least-privilege decision, the same idea as the three AWS roles. A fine-grained token cannot
+push or change anything, and it stops working on its own. Treat it like a password anyway: store
+it only as an Actions secret, never in a file, an issue or a chat, and regenerate it if it was
+ever shown anywhere.
 
 ## First-time setup (in this order)
 
