@@ -223,18 +223,21 @@ resource "aws_api_gateway_deployment" "api" {
   rest_api_id = aws_api_gateway_rest_api.api.id
 
   triggers = {
+    # Only settings we write ourselves go into the hash. Hashing whole resources also pulls in values
+    # the provider fills in during the apply, which changes the hash halfway through and makes
+    # Terraform stop with "Provider produced inconsistent final plan".
     redeploy = sha1(jsonencode([
-      aws_api_gateway_resource.files,
-      aws_api_gateway_method.files_post,
-      aws_api_gateway_integration.files_post,
-      aws_api_gateway_resource.health,
-      aws_api_gateway_method.health_get,
-      aws_api_gateway_integration.health_get,
-      aws_api_gateway_integration_response.health_200,
-      aws_api_gateway_method.files_options,
-      aws_api_gateway_integration.files_options,
-      aws_api_gateway_integration_response.files_options_200,
-      aws_api_gateway_gateway_response.cors,
+      aws_api_gateway_resource.files.path_part,
+      aws_api_gateway_resource.health.path_part,
+      aws_api_gateway_method.files_post.authorization,
+      aws_api_gateway_method.files_post.api_key_required,
+      aws_api_gateway_method.health_get.authorization,
+      aws_api_gateway_method.files_options.authorization,
+      aws_api_gateway_integration.files_post.type,
+      aws_api_gateway_integration.health_get.type,
+      aws_api_gateway_integration.files_options.type,
+      aws_api_gateway_integration_response.files_options_200.response_parameters,
+      local.app_origin,
       aws_api_gateway_rest_api.api.binary_media_types,
     ]))
   }
