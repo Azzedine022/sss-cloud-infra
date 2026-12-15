@@ -1,3 +1,4 @@
+# Python 3.13 on purpose: ansible-core 2.22 needs it (the Lambda runtime stays on 3.12).
 # Worker image for the infrastructure pipelines (Pipeline 1 and 3).
 # Every tool is pinned, so a pipeline run today behaves like a run in three months,
 # and the same tools run on a developer laptop:
@@ -5,7 +6,7 @@
 #   docker run --rm -it -v "$PWD:/work" -w /work ghcr.io/azzedine022/sss-worker:1.0.0 bash
 #
 # Built and pushed to GitHub Container Registry by .github/workflows/worker-image.yml
-FROM python:3.12-slim-bookworm
+FROM python:3.13-slim-bookworm
 
 LABEL org.opencontainers.image.source="https://github.com/Azzedine022/sss-cloud-infra" \
       org.opencontainers.image.description="Terraform, Ansible, AWS CLI and security scanners for the SSS pipelines"
