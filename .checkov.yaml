@@ -1,0 +1,64 @@
+# Static security scan of the Terraform code (Pipeline 1 and 3).
+# New findings fail the pipeline. The checks below were reviewed one by one and are
+# accepted on purpose: a student environment on a small budget with no own domain name.
+framework:
+  - terraform
+directory:
+  - terraform
+quiet: true
+compact: true
+skip-download: true
+skip-check:
+  # --- Transport: HTTPS is terminated at CloudFront (free *.cloudfront.net certificate).
+  #     The load balancer only accepts CloudFront (prefix list + secret header) over HTTP,
+  #     a certificate for it would need an own domain name.
+  - CKV_AWS_2        # ALB listener is HTTP
+  - CKV_AWS_103      # ALB TLS version (no TLS listener)
+  - CKV_AWS_378      # ALB target group protocol HTTP
+  - CKV2_AWS_20      # ALB HTTP->HTTPS redirect (done by CloudFront)
+  - CKV_AWS_174      # default CloudFront certificate allows older TLS
+  - CKV2_AWS_42      # custom certificate needs an own domain
+  - CKV_AWS_260      # false positive: source is the CloudFront prefix list / the ALB security group
+  # --- Cost: features that bill per use or per month beyond the credit we want to keep
+  - CKV_AWS_144      # S3 cross-region replication
+  - CKV_AWS_18       # S3 access logging of the buckets themselves
+  - CKV2_AWS_62      # S3 event notifications
+  - CKV2_AWS_11      # VPC flow logs
+  - CKV2_AWS_31      # WAF logging
+  - CKV_AWS_86       # CloudFront access logging
+  - CKV_AWS_68       # WAF on CloudFront (WAF sits on the load balancer instead)
+  - CKV2_AWS_47      # Log4j rule on a CloudFront WAF (there is none)
+  - CKV2_AWS_76      # Log4j rule check on the ALB WAF (managed rule groups are attached)
+  - CKV2_AWS_29      # WAF in front of API Gateway (API key + throttling are used instead)
+  - CKV_AWS_120      # API Gateway caching
+  - CKV_AWS_225      # API Gateway method caching
+  - CKV_AWS_374      # CloudFront geo restriction (public file share)
+  - CKV_AWS_310      # CloudFront origin failover (single origin)
+  - CKV_AWS_117      # Lambda inside a VPC would need NAT or endpoints
+  - CKV_AWS_50       # Lambda X-Ray tracing
+  - CKV_AWS_73       # API Gateway X-Ray tracing
+  # --- Encryption with own KMS keys (AWS-owned/managed encryption is on everywhere)
+  - CKV_AWS_145      # S3 SSE-KMS (the load balancer log bucket only supports AES256)
+  - CKV_AWS_119      # DynamoDB customer managed key
+  - CKV_AWS_158      # CloudWatch log group KMS
+  - CKV_AWS_173      # Lambda environment variables KMS
+  - CKV_AWS_35       # CloudTrail KMS
+  - CKV_AWS_26       # SNS topic KMS (CloudWatch alarms must publish to it)
+  - CKV2_AWS_34      # SSM parameters hold no secrets (version numbers, names, URLs)
+  # --- Design choices
+  - CKV_AWS_67       # CloudTrail single region: multi-region is not available on this account plan
+  - CKV_AWS_252      # CloudTrail SNS notifications
+  - CKV2_AWS_10      # CloudTrail to CloudWatch Logs
+  - CKV_AWS_150      # ALB deletion protection would block terraform destroy
+  - CKV_AWS_338      # log retention 1 year (14 days to stay cheap)
+  - CKV_AWS_115      # Lambda reserved concurrency (account quota is small)
+  - CKV_AWS_116      # Lambda DLQ (synchronous API, the caller sees errors)
+  - CKV_AWS_272      # Lambda code signing
+  - CKV_AWS_59       # /health is open on purpose; uploads need the API key
+  - CKV_AWS_237      # create_before_destroy on the REST API
+  - CKV_AWS_76       # API Gateway access logs need an account-wide CloudWatch role
+  - CKV2_AWS_4       # API Gateway log level (same reason)
+  - CKV2_AWS_51      # API Gateway client certificates
+  - CKV2_AWS_53      # API Gateway request validation (the Lambda validates the upload)
+  - CKV_AWS_305      # CloudFront default root object (the app answers on /)
+  - CKV_AWS_394      # availability zone data source pinning

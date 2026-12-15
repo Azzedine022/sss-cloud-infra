@@ -1,0 +1,5 @@
+# Findings of Pipeline 3 that were looked at and consciously accepted.
+# Format:  <finding-id> | <reason>
+# An accepted finding is still listed in the report (as ACCEPTED) but does not fail the run.
+iam-root-mfa | Student project on a throw-away account that is deleted after the course; MFA on the root user was skipped on purpose.
+iam-root-access-keys | The root user is used from the console only; no access keys are in use (re-check if this ever fails).

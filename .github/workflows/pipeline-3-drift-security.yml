@@ -1,0 +1,135 @@
+# PIPELINE 3 - scheduled drift and security report
+#
+# Every Monday (and on demand) it checks, with a read-only role:
+#   1. drift     : terraform plan -detailed-exitcode, does reality still match the code?
+#   2. security  : audit of the live AWS resources (scripts/security_report.py)
+#   3. code scan : checkov on the Terraform code
+# The report is shown in the run summary, kept as an artifact and sent by e-mail
+# (SNS topic sss-alerts). The run turns red when there is drift or a failed check.
+name: Pipeline 3 - drift and security report
+
+on:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sss-drift
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
+  TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+
+jobs:
+  report:
+    name: Drift and security report
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/azzedine022/sss-worker:1.0.0
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      id-token: write
+      contents: read
+      packages: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          token: ${{ secrets.REPO_READ_TOKEN || github.token }}
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_DRIFT_ARN }} # read-only + publish the report
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: sss-drift-${{ github.run_id }}
+
+      - name: Terraform init (read-only)
+        working-directory: terraform
+        run: terraform init -input=false -backend-config=backend.hcl -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: 1. Drift check
+        id: drift
+        run: |
+          find ansible app-src/app app-src/api -type f -exec touch -d '2000-01-01 00:00:00' {} +
+          rc=0
+          bash scripts/drift_check.sh terraform drift-report.md || rc=$?
+          echo "rc=${rc}" >> "$GITHUB_OUTPUT"
+
+      - name: 2. Security audit of the live environment
+        id: security
+        run: |
+          rc=0
+          python3 scripts/security_report.py --region "${{ vars.AWS_REGION }}" --project sss \
+            --accepted security/accepted-findings.txt --out security-report > /dev/null || rc=$?
+          echo "rc=${rc}" >> "$GITHUB_OUTPUT"
+
+      - name: 3. Security scan of the code
+        id: iac
+        run: |
+          rc=0
+          checkov --config-file .checkov.yaml --compact --quiet > checkov.log 2>&1 || rc=$?
+          echo "rc=${rc}" >> "$GITHUB_OUTPUT"
+
+      - name: Compose the report
+        id: compose
+        run: |
+          drift_rc='${{ steps.drift.outputs.rc }}'
+          sec_rc='${{ steps.security.outputs.rc }}'
+          iac_rc='${{ steps.iac.outputs.rc }}'
+          if [ "$drift_rc" = 0 ] && [ "$sec_rc" = 0 ] && [ "$iac_rc" = 0 ]; then
+            status="OK"; echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            status="ATTENTION"; echo "ok=false" >> "$GITHUB_OUTPUT"
+            [ "$drift_rc" = 0 ] || status="$status drift"
+            [ "$sec_rc" = 0 ] || status="$status security"
+            [ "$iac_rc" = 0 ] || status="$status code-scan"
+          fi
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+          {
+            echo "# SSS weekly report: ${status}"
+            echo
+            echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            cat drift-report.md
+            echo
+            cat security-report.md
+            echo
+            echo "## Terraform code scan (checkov)"
+            echo
+            if [ "$iac_rc" = 0 ]; then echo "No new findings."; else echo '```'; tail -n 40 checkov.log; echo '```'; fi
+          } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: weekly-report
+          path: |
+            report.md
+            security-report.json
+          retention-days: 90
+
+      - name: Send the report by e-mail (SNS)
+        run: |
+          topic=$(aws ssm get-parameter --name /sss/alerts/sns-topic-arn --query Parameter.Value --output text)
+          head -c 100000 report.md > sns-message.txt   # SNS allows 256 KB; keep it readable
+          aws sns publish --topic-arn "$topic" \
+            --subject "SSS weekly report: ${{ steps.compose.outputs.status }}" \
+            --message file://sns-message.txt > /dev/null
+          echo "Report sent to the alerts topic."
+
+      - name: Fail the run when something needs attention
+        if: steps.compose.outputs.ok != 'true'
+        run: |
+          echo "::error::${{ steps.compose.outputs.status }} - see the report in the run summary"
+          exit 1

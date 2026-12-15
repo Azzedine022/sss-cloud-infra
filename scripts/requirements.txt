@@ -1,0 +1,4 @@
+# Used by scripts/security_report.py and its tests (also baked into the worker image).
+boto3==1.45.0
+moto[s3,ec2,iam,cloudtrail,sns,dynamodb,lambda,cloudfront,wafv2]==5.2.7
+pytest==9.1.1

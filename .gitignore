@@ -25,3 +25,14 @@ __pycache__/
 .venv/
 .vscode/
 .idea/
+
+# Pipeline working files
+tfplan
+plan.log
+drift-report.md
+security-report.md
+security-report.json
+report.md
+.pytest_cache/
+.ruff_cache/
+sns-message.txt

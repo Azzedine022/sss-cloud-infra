@@ -1,0 +1,242 @@
+# PIPELINE 1 - infrastructure: validate, plan, apply
+#
+#   pull request            -> validate only (format, syntax, security scan, tests, version link)
+#   push to main / manual   -> validate, then plan, then apply the exact plan after approval
+#   push of a tag infra-vX  -> validate, tag must match VERSION, then a GitHub release
+#
+# The pipeline logs in to AWS with OIDC (role sss-gha-infra): no access keys are stored.
+# The role can only be assumed from main or from the "production" environment.
+# Saved plan: what a reviewer sees in the plan job is exactly what gets applied.
+name: Pipeline 1 - infrastructure
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["infra-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
+  TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ghcr.io/azzedine022/sss-worker:1.0.0
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      contents: read
+      packages: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive # app-src = the application version this infra is linked to
+          token: ${{ secrets.REPO_READ_TOKEN || github.token }}
+
+      - name: Terraform format
+        run: terraform fmt -check -recursive -diff .
+
+      - name: Terraform validate (main configuration)
+        run: |
+          terraform -chdir=terraform init -backend=false -input=false
+          terraform -chdir=terraform validate
+
+      - name: Terraform validate (bootstrap)
+        run: |
+          terraform -chdir=bootstrap init -backend=false -input=false
+          terraform -chdir=bootstrap validate
+
+      - name: Ansible lint
+        working-directory: ansible
+        run: ansible-lint -q
+
+      - name: Security scan of the Terraform code (checkov)
+        run: checkov --config-file .checkov.yaml
+
+      - name: Tests of the helper scripts
+        run: python -m pytest -q tests
+
+      - name: Version link infra <-> app
+        run: |
+          required=$(jq -r .requires_infra app-src/release.json)
+          python3 scripts/check_versions.py "$required" "$(tr -d '[:space:]' < VERSION)"
+          echo "infra $(cat VERSION) is linked to app $(jq -r .version app-src/release.json)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Release tag must match VERSION
+        if: startsWith(github.ref, 'refs/tags/infra-v')
+        run: |
+          if [ "${GITHUB_REF_NAME}" != "infra-v$(tr -d '[:space:]' < VERSION)" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match the VERSION file ($(cat VERSION))"
+            exit 1
+          fi
+
+  plan:
+    name: Plan
+    needs: validate
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/azzedine022/sss-worker:1.0.0
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      id-token: write
+      contents: read
+      packages: read
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      has_changes: ${{ steps.plan.outputs.has_changes }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          token: ${{ secrets.REPO_READ_TOKEN || github.token }}
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_INFRA_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: sss-infra-plan-${{ github.run_id }}
+
+      - name: Terraform init
+        working-directory: terraform
+        run: terraform init -input=false -backend-config=backend.hcl -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: Terraform plan
+        id: plan
+        working-directory: terraform
+        run: |
+          set +e
+          # Same file dates everywhere, so the zip packages are byte-for-byte reproducible.
+          find ../ansible ../app-src/app ../app-src/api -type f -exec touch -d '2000-01-01 00:00:00' {} +
+          mkdir -p build
+          terraform plan -input=false -lock-timeout=5m -no-color -detailed-exitcode -out=tfplan > plan.log 2>&1
+          rc=$?
+          set -e
+          terraform show -no-color tfplan > plan.txt 2>/dev/null || true
+          {
+            echo "### Terraform plan"
+            echo '```'
+            if [ "$rc" = 1 ]; then tail -n 60 plan.log; else grep -E '^(Plan:|No changes)' plan.txt || echo "No changes."; fi
+            echo '```'
+            if [ "$rc" = 2 ]; then
+              echo '<details><summary>Full plan</summary>'
+              echo
+              echo '```'
+              head -c 60000 plan.txt
+              echo '```'
+              echo '</details>'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$rc" = 1 ] && { cat plan.log; exit 1; }
+          if [ "$rc" = 2 ]; then echo "has_changes=true" >> "$GITHUB_OUTPUT"; else echo "has_changes=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Keep the plan for the apply job
+        if: steps.plan.outputs.has_changes == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tfplan
+          path: |
+            terraform/tfplan
+            terraform/build/
+          retention-days: 1 # the plan file contains sensitive values: keep it short-lived
+
+  apply:
+    name: Apply
+    needs: plan
+    if: needs.plan.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Settings > Environments > production: add yourself as "required reviewer" to approve each apply.
+    environment: production
+    concurrency:
+      group: sss-infra-apply
+      cancel-in-progress: false
+    container:
+      image: ghcr.io/azzedine022/sss-worker:1.0.0
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      id-token: write
+      contents: read
+      packages: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          token: ${{ secrets.REPO_READ_TOKEN || github.token }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: tfplan
+          path: terraform
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_INFRA_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: sss-infra-apply-${{ github.run_id }}
+
+      - name: Terraform init
+        working-directory: terraform
+        run: terraform init -input=false -backend-config=backend.hcl -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: Terraform apply (the saved plan)
+        working-directory: terraform
+        run: terraform apply -input=false -lock-timeout=5m tfplan
+
+      - name: Smoke tests
+        working-directory: terraform
+        run: |
+          app_url=$(terraform output -raw app_url)
+          api_url=$(terraform output -raw api_upload_url)
+          for _ in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "${app_url}/health" || true)
+            [ "$code" = "200" ] && break
+            sleep 20
+          done
+          [ "$code" = "200" ] || { echo "::error::APP health returned ${code}"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' "${api_url%/files}/health")
+          [ "$code" = "200" ] || { echo "::error::API health returned ${code}"; exit 1; }
+          echo "Smoke tests passed: ${app_url} and the API answer." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: GitHub release
+    needs: validate
+    if: startsWith(github.ref, 'refs/tags/infra-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          token: ${{ secrets.REPO_READ_TOKEN || github.token }}
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          app_version=$(jq -r .version app-src/release.json)
+          gh release create "${GITHUB_REF_NAME}" --title "Infrastructure $(cat VERSION)" \
+            --notes "Linked application version: app-v${app_version} (git submodule app-src)."
