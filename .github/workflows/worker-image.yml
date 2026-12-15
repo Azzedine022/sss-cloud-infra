@@ -30,7 +30,7 @@ jobs:
       contents: read
       packages: write # push to ghcr.io with the built-in token
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - id: version
         run: echo "version=$(tr -d '[:space:]' < docker/VERSION)" >> "$GITHUB_OUTPUT"
