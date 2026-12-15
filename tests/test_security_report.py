@@ -76,6 +76,11 @@ def test_unconfirmed_alert_subscription_fails(session):
     assert by_id(sr.check_alert_subscription(FakeSession(), project="sss"))["sns-alerts"]["status"] == sr.FAIL
 
 
+def test_topic_without_subscribers_is_only_a_warning(session):
+    session.client("sns").create_topic(Name="sss-alerts")
+    assert by_id(sr.check_alert_subscription(session, project="sss"))["sns-alerts"]["status"] == sr.WARN
+
+
 def test_confirmed_alert_subscription_passes(session):
     sns = session.client("sns")
     arn = sns.create_topic(Name="sss-alerts")["TopicArn"]

@@ -4,7 +4,7 @@
 #   1. drift     : terraform plan -detailed-exitcode, does reality still match the code?
 #   2. security  : audit of the live AWS resources (scripts/security_report.py)
 #   3. code scan : checkov on the Terraform code
-# The report is shown in the run summary, kept as an artifact and sent by e-mail
+# The report is shown in the run summary, kept as an artifact and sent
 # (SNS topic sss-alerts). The run turns red when there is drift or a failed check.
 name: Pipeline 3 - drift and security report
 
@@ -27,8 +27,6 @@ env:
   AWS_ROLE_INFRA_ARN: ${{ vars.AWS_ROLE_INFRA_ARN || 'arn:aws:iam::113415263173:role/sss-gha-infra' }}
   AWS_ROLE_DRIFT_ARN: ${{ vars.AWS_ROLE_DRIFT_ARN || 'arn:aws:iam::113415263173:role/sss-gha-drift' }}
   TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET || 'sss-tfstate-113415263173-eu-north-1' }}
-  ALERT_EMAIL: ${{ vars.ALERT_EMAIL || 'azzedine.Razzouki02@outlook.com' }}
-  TF_VAR_alert_email: ${{ vars.ALERT_EMAIL || 'azzedine.Razzouki02@outlook.com' }}
   TF_VAR_aws_region: ${{ vars.AWS_REGION || 'eu-north-1' }}
 
 jobs:
@@ -60,7 +58,6 @@ jobs:
           echo "AWS_ROLE_INFRA_ARN set: ${{ vars.AWS_ROLE_INFRA_ARN != '' }}"
           echo "AWS_ROLE_DRIFT_ARN set: ${{ vars.AWS_ROLE_DRIFT_ARN != '' }}"
           echo "TF_STATE_BUCKET   set: ${{ vars.TF_STATE_BUCKET != '' }}"
-          echo "ALERT_EMAIL       set: ${{ vars.ALERT_EMAIL != '' }}"
           echo "(false = the built-in default is used instead)"
 
       - uses: aws-actions/configure-aws-credentials@v6
@@ -134,7 +131,7 @@ jobs:
             security-report.json
           retention-days: 90
 
-      - name: Send the report by e-mail (SNS)
+      - name: Send the report to the alerts topic (SNS)
         run: |
           topic=$(aws ssm get-parameter --name /sss/alerts/sns-topic-arn --query Parameter.Value --output text)
           head -c 100000 report.md > sns-message.txt   # SNS allows 256 KB; keep it readable

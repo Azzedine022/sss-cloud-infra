@@ -166,9 +166,12 @@ def check_alert_subscription(session, project, **_):
     if not topic:
         return [finding("sns-alerts", "Alert topic exists", FAIL, "topic %s-alerts not found" % project)]
     subs = sns.list_subscriptions_by_topic(TopicArn=topic)["Subscriptions"]
+    if not subs:
+        return [finding("sns-alerts", "Alarms have a receiver", WARN,
+                        "nobody is subscribed to %s-alerts: alarms only show in the CloudWatch console (set alert_email to change that)" % project)]
     confirmed = [s for s in subs if s["SubscriptionArn"].startswith("arn:")]
-    return [finding("sns-alerts", "Alert email subscription is confirmed (alarms and this report reach you)",
-                    PASS if confirmed else FAIL, "" if confirmed else "click the confirmation link in the AWS email")]
+    return [finding("sns-alerts", "Alert e-mail subscription is confirmed", PASS if confirmed else FAIL,
+                    "" if confirmed else "click the confirmation link in the AWS email")]
 
 
 def info_cost(session, **_):

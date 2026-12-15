@@ -17,8 +17,9 @@ variable "github_owner" {
 }
 
 variable "alert_email" {
-  description = "Email address for CloudWatch alarms and drift/security reports."
+  description = "Optional e-mail address for CloudWatch alarms and the weekly report. Empty = no e-mail subscription."
   type        = string
+  default     = ""
 }
 
 variable "az_count" {

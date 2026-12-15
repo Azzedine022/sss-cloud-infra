@@ -4,8 +4,10 @@ resource "aws_sns_topic" "alerts" {
   name = "${local.name}-alerts"
 }
 
-# AWS sends a confirmation email; click the link once.
+# Optional: only when alert_email is set. AWS then sends a confirmation email, click the link once.
+# Without it the alarms still exist and show in the CloudWatch console.
 resource "aws_sns_topic_subscription" "email" {
+  count     = var.alert_email == "" ? 0 : 1
   topic_arn = aws_sns_topic.alerts.arn
   protocol  = "email"
   endpoint  = var.alert_email

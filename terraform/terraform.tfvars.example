@@ -1,6 +1,6 @@
 # Copy to terraform.tfvars (git-ignored) for local runs. The pipelines pass the
 # same values as TF_VAR_* environment variables from GitHub repository variables.
-alert_email   = "you@example.com"
+alert_email   = ""   # optional: set an address to get alarms by e-mail
 aws_region    = "eu-north-1"
 project       = "sss"
 github_owner  = "Azzedine022"

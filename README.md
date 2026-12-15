@@ -19,7 +19,7 @@ The application code lives in the sister repository
   free gateway endpoints. They configure themselves at boot with an Ansible playbook from S3.
 * **Edge**: CloudFront gives HTTPS without owning a domain; the ALB only accepts CloudFront
   (managed prefix list plus a secret header) and has a WAF (rate limit, AWS managed rules).
-* **Operations**: CloudWatch alarms to SNS e-mail, CloudTrail, SSM parameters that publish
+* **Operations**: CloudWatch alarms to an SNS topic (e-mail optional via `alert_email`), CloudTrail, SSM parameters that publish
   versions and names to the pipelines, S3 buckets that are private, encrypted and versioned.
 
 ## Repository layout
@@ -77,10 +77,10 @@ Every Monday 05:17 UTC and on demand, with the **read-only** role `sss-gha-drift
 1. **Drift**: `terraform plan -detailed-exitcode`, lists resources that differ from the code.
 2. **Security audit** of the live account (`scripts/security_report.py`): S3 hardening, open
    security groups, IMDSv2 and disk encryption, root user MFA, CloudTrail, DynamoDB backups,
-   public Lambda, CloudFront HTTPS, WAF, confirmed alert e-mail. Month-to-date cost is added.
+   public Lambda, CloudFront HTTPS, WAF, a receiver for the alarms. Month-to-date cost is added.
 3. **Code scan**: checkov on the Terraform (`.checkov.yaml`, every accepted check has a reason).
 
-The report goes to the run summary, an artifact (90 days) and your **e-mail** via the SNS topic.
+The report goes to the run summary, an artifact (90 days) and the SNS topic `sss-alerts` (mailed to you when `alert_email` is set).
 The run turns red on drift or a failed check. Risks you accepted on purpose are listed in
 `security/accepted-findings.txt`; they show as ACCEPTED and do not fail the run.
 
@@ -137,8 +137,7 @@ ever shown anywhere.
    | `AWS_ROLE_INFRA_ARN` | `arn:aws:iam::113415263173:role/sss-gha-infra` |
    | `AWS_ROLE_DRIFT_ARN` | `arn:aws:iam::113415263173:role/sss-gha-drift` |
    | `TF_STATE_BUCKET` | `sss-tfstate-113415263173-eu-north-1` |
-   | `ALERT_EMAIL` | your e-mail address |
-
+   
    Secret `REPO_READ_TOKEN`: *Settings > Developer settings > Personal access tokens > Fine-grained*,
    repository access to `sss-cloud-infra` and `sss-cloud-app`, permission **Contents: read-only**.
 3. **Environment**: *Settings > Environments > New environment* `production`, add yourself as required reviewer.
@@ -159,7 +158,7 @@ Run Terraform by hand (for example from AWS CloudShell) only for the first deplo
 
 ```bash
 cd terraform
-cp terraform.tfvars.example terraform.tfvars   # set alert_email
+cp terraform.tfvars.example terraform.tfvars   # optional: alert_email for alarm e-mails
 terraform init -backend-config=backend.hcl
 terraform apply
 terraform output app_url
